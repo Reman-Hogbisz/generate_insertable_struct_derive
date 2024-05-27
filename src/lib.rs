@@ -13,29 +13,46 @@ pub fn create_insertable_struct(input: TokenStream) -> TokenStream {
         ident, data, attrs, ..
     } = parse_macro_input!(input);
 
-    let diesel_attrs: Vec<&syn::Attribute> = attrs
-        .iter()
-        .filter(|attr| attr.path.is_ident("diesel"))
-        .collect();
+    let mut optional_imports = quote! {};
 
-    assert!(
-        !diesel_attrs.is_empty(),
-        "derive(CreateInsertableStruct) requires a diesel(table_name = \"...\") attribute (diesel attrs is empty)"
-    );
-
-    let table_name_attr = diesel_attrs.into_iter().find(|attr| {
-        let tokens = attr.to_token_stream().into_iter().collect::<Vec<_>>();
-        tokens
+    let mut db_attrs = quote! {};
+    #[cfg(feature = "db")]
+    {
+        let diesel_attrs: Vec<&syn::Attribute> = attrs
             .iter()
-            .any(|token| token.to_string().contains("table_name"))
-    });
+            .filter(|attr| attr.path.is_ident("diesel"))
+            .collect();
 
-    assert!(
-        table_name_attr.is_some(),
-        "derive(CreateInsertableStruct) requires a diesel(table_name = \"...\") attribute (no table_name attr found)"
-    );
+        assert!(
+            !diesel_attrs.is_empty(),
+            "derive(CreateInsertableStruct) requires a diesel(table_name = \"...\") attribute (diesel attrs is empty)"
+        );
 
-    let table_name_attr = table_name_attr.unwrap(); // Safety: We just checked that it is some
+        let table_name_attr = diesel_attrs.into_iter().find(|attr| {
+            let tokens = attr.to_token_stream().into_iter().collect::<Vec<_>>();
+            tokens
+                .iter()
+                .any(|token| token.to_string().contains("table_name"))
+        });
+
+        assert!(
+            table_name_attr.is_some(),
+            "derive(CreateInsertableStruct) requires a diesel(table_name = \"...\") attribute (no table_name attr found)"
+        );
+
+        let table_name_attr = table_name_attr.unwrap(); // Safety: We just checked that it is some
+
+        db_attrs = quote! {
+            #[derive(Insertable, AsChangeset)]
+            #[diesel(treat_none_as_null = true)]
+            #table_name_attr
+        };
+
+        optional_imports.extend(quote! {
+            #[cfg(feature = "db")]
+            use diesel::prelude::*;
+        });
+    }
 
     let non_new_fields_attr = attrs
         .iter()
@@ -124,13 +141,11 @@ pub fn create_insertable_struct(input: TokenStream) -> TokenStream {
     let output = quote! {
 
         use crate::util::*;
-        use crate::db_connection::*;
-        use diesel::prelude::*;
+        #optional_imports
 
-        #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Insertable, AsChangeset, TS)]
+        #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, TS)]
+        #db_attrs
         #[ts(export)]
-        #table_name_attr
-        #[diesel(treat_none_as_null = true)]
         pub struct #struct_name {
             #filtered_field_declarations
         } impl Into<#struct_name> for #ident {
