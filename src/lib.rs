@@ -94,12 +94,13 @@ pub fn create_insertable_struct(input: TokenStream) -> TokenStream {
 
         use crate::util::*;
         use crate::db_connection::*;
+        #[cfg(feature = "db")]
         use diesel::prelude::*;
 
         #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Insertable, AsChangeset, TS)]
         #[ts(export)]
-        #table_name_attr
-        #changeset_options_attr
+        #[cfg_attr(feature = "db", #table_name_attr)]
+        #[cfg_attr(feature = "db", #changeset_options_attr)]
         pub struct #struct_name {
             #filtered_field_declarations
         } impl Into<#struct_name> for #ident {
