@@ -123,7 +123,6 @@ pub fn create_insertable_struct(input: TokenStream) -> TokenStream {
 
     let output = quote! {
 
-        use crate::util::*;
         use crate::db_connection::*;
         use diesel::prelude::*;
 
