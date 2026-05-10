@@ -2,7 +2,8 @@ use proc_macro::{self, TokenStream};
 use proc_macro2::TokenStream as TokenStream2;
 use proc_macro2::{Ident, Span};
 use quote::{quote, ToTokens};
-use syn::{parse_macro_input, DeriveInput, FieldsNamed, Meta};
+use syn::punctuated::Punctuated;
+use syn::{parse_macro_input, DeriveInput, FieldsNamed, Lit, Meta, NestedMeta, Token};
 
 #[proc_macro_derive(
     CreateInsertableStruct,
@@ -59,20 +60,7 @@ pub fn create_insertable_struct(input: TokenStream) -> TokenStream {
         .find(|attr| attr.path.is_ident("non_new_fields"));
 
     let non_new_field_names: Vec<String> = match non_new_fields_attr {
-        Some(attr) => match attr.parse_args() {
-            Ok(Meta::List(list)) => list
-                .nested
-                .iter()
-                .map(|nested| match nested {
-                    syn::NestedMeta::Meta(Meta::Path(path)) => path
-                        .get_ident()
-                        .expect("non_new_fields must be a list of identifiers")
-                        .to_string(),
-                    _ => panic!("non_new_fields must be a list of identifiers"),
-                })
-                .collect(),
-            _ => panic!("non_new_fields must be a list of identifiers"),
-        },
+        Some(attr) => parse_non_new_fields(attr),
         None => vec![
             "created_at".to_string(),
             "updated_at".to_string(),
@@ -164,4 +152,73 @@ pub fn create_insertable_struct(input: TokenStream) -> TokenStream {
     };
 
     output.into()
+}
+
+fn parse_non_new_fields(attr: &syn::Attribute) -> Vec<String> {
+    let parsed = attr
+        .parse_args_with(Punctuated::<NestedMeta, Token![,]>::parse_terminated)
+        .unwrap_or_else(|err| {
+            panic!("non_new_fields failed to parse arguments with error: {err}")
+        });
+
+    parsed
+        .into_iter()
+        .enumerate()
+        .map(|(index, nested)| match nested {
+            NestedMeta::Meta(Meta::Path(path)) => path
+                .get_ident()
+                .unwrap_or_else(|| {
+                    panic!(
+                        "non_new_fields failed to get identifier off path at index {index}"
+                    )
+                })
+                .to_string(),
+            NestedMeta::Lit(Lit::Str(s)) => s.value(),
+            _ => panic!("non_new_fields must be a list of identifiers or strings"),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_non_new_fields;
+    use syn::parse_quote;
+
+    #[test]
+    fn parses_multiple_identifier_fields() {
+        let attr: syn::Attribute = parse_quote!(#[non_new_fields(post_id, created_at, updated_at)]);
+
+        assert_eq!(
+            parse_non_new_fields(&attr),
+            vec![
+                "post_id".to_string(),
+                "created_at".to_string(),
+                "updated_at".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn parses_multiple_string_fields() {
+        let attr: syn::Attribute = parse_quote!(#[non_new_fields("post_id", "created_at")]);
+
+        assert_eq!(
+            parse_non_new_fields(&attr),
+            vec!["post_id".to_string(), "created_at".to_string()]
+        );
+    }
+
+    #[test]
+    fn parses_single_identifier_field() {
+        let attr: syn::Attribute = parse_quote!(#[non_new_fields(post_id)]);
+
+        assert_eq!(parse_non_new_fields(&attr), vec!["post_id".to_string()]);
+    }
+
+    #[test]
+    fn parses_single_string_field() {
+        let attr: syn::Attribute = parse_quote!(#[non_new_fields("post_id")]);
+
+        assert_eq!(parse_non_new_fields(&attr), vec!["post_id".to_string()]);
+    }
 }
