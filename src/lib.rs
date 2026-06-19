@@ -16,9 +16,7 @@ pub fn create_insertable_struct(input: TokenStream) -> TokenStream {
 
     let mut optional_imports = quote! {};
 
-    let mut db_attrs = quote! {};
-    #[cfg(feature = "db")]
-    {
+    let db_attrs = if cfg!(feature = "db") {
         let diesel_attrs: Vec<&syn::Attribute> = attrs
             .iter()
             .filter(|attr| attr.path.is_ident("diesel"))
@@ -43,17 +41,28 @@ pub fn create_insertable_struct(input: TokenStream) -> TokenStream {
 
         let table_name_attr = table_name_attr.unwrap(); // Safety: We just checked that it is some
 
-        db_attrs = quote! {
-            #[derive(Insertable, AsChangeset)]
-            #[diesel(treat_none_as_null = true)]
-            #table_name_attr
-        };
-
         optional_imports.extend(quote! {
             #[cfg(feature = "db")]
             use diesel::prelude::*;
         });
-    }
+
+        quote! {
+            #[derive(Insertable, AsChangeset)]
+            #[diesel(treat_none_as_null = true)]
+            #table_name_attr
+        }
+    } else {
+        TokenStream2::default()
+    };
+
+    let ts_attrs = if cfg!(feature = "ts") {
+        quote! {
+            #[derive(TS)]
+            #[ts(export)]
+        }
+    } else {
+        TokenStream2::default()
+    };
 
     let non_new_fields_attr = attrs
         .iter()
@@ -131,9 +140,9 @@ pub fn create_insertable_struct(input: TokenStream) -> TokenStream {
         use crate::util::*;
         #optional_imports
 
-        #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, TS)]
+        #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
         #db_attrs
-        #[ts(export)]
+        #ts_attrs
         pub struct #struct_name {
             #filtered_field_declarations
         } impl Into<#struct_name> for #ident {
@@ -157,9 +166,7 @@ pub fn create_insertable_struct(input: TokenStream) -> TokenStream {
 fn parse_non_new_fields(attr: &syn::Attribute) -> Vec<String> {
     let parsed = attr
         .parse_args_with(Punctuated::<NestedMeta, Token![,]>::parse_terminated)
-        .unwrap_or_else(|err| {
-            panic!("non_new_fields failed to parse arguments with error: {err}")
-        });
+        .unwrap_or_else(|err| panic!("non_new_fields failed to parse arguments with error: {err}"));
 
     parsed
         .into_iter()
@@ -168,9 +175,7 @@ fn parse_non_new_fields(attr: &syn::Attribute) -> Vec<String> {
             NestedMeta::Meta(Meta::Path(path)) => path
                 .get_ident()
                 .unwrap_or_else(|| {
-                    panic!(
-                        "non_new_fields failed to get identifier off path at index {index}"
-                    )
+                    panic!("non_new_fields failed to get identifier off path at index {index}")
                 })
                 .to_string(),
             NestedMeta::Lit(Lit::Str(s)) => s.value(),
