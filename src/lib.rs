@@ -64,6 +64,14 @@ pub fn create_insertable_struct(input: TokenStream) -> TokenStream {
         TokenStream2::default()
     };
 
+    let utoipa_attrs = if cfg!(feature = "utoipa") {
+        quote! {
+            #[derive(utoipa::ToSchema)]
+        }
+    } else {
+        TokenStream2::default()
+    };
+
     let non_new_fields_attr = attrs
         .iter()
         .find(|attr| attr.path.is_ident("non_new_fields"));
@@ -143,6 +151,7 @@ pub fn create_insertable_struct(input: TokenStream) -> TokenStream {
         #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
         #db_attrs
         #ts_attrs
+        #utoipa_attrs
         pub struct #struct_name {
             #filtered_field_declarations
         } impl Into<#struct_name> for #ident {
